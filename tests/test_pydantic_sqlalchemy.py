@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from typing import List
 
+from pydantic import ConfigDict
 from pydantic_sqlalchemy import sqlalchemy_to_pydantic
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, create_engine
 from sqlalchemy.ext.declarative import declarative_base
@@ -64,8 +65,8 @@ def test_defaults() -> None:
         addresses: List[PydanticAddress] = []
 
     user = db.query(User).first()
-    pydantic_user = PydanticUser.from_orm(user)
-    data = pydantic_user.dict()
+    pydantic_user = PydanticUser.model_validate(user)
+    data = pydantic_user.model_dump()
     assert isinstance(data["created"], datetime)
     assert isinstance(data["updated"], datetime)
     check_data = data.copy()
@@ -77,8 +78,8 @@ def test_defaults() -> None:
         "name": "ed",
         "nickname": "edsnickname",
     }
-    pydantic_user_with_addresses = PydanticUserWithAddresses.from_orm(user)
-    data = pydantic_user_with_addresses.dict()
+    pydantic_user_with_addresses = PydanticUserWithAddresses.model_validate(user)
+    data = pydantic_user_with_addresses.model_dump()
     assert isinstance(data["updated"], datetime)
     assert isinstance(data["created"], datetime)
     check_data = data.copy()
@@ -99,51 +100,82 @@ def test_defaults() -> None:
 def test_schema() -> None:
     PydanticUser = sqlalchemy_to_pydantic(User)
     PydanticAddress = sqlalchemy_to_pydantic(Address)
-    assert PydanticUser.schema() == {
+    assert PydanticUser.model_json_schema() == {
         "title": "User",
         "type": "object",
         "properties": {
             "id": {"title": "Id", "type": "integer"},
-            "name": {"title": "Name", "type": "string"},
-            "fullname": {"title": "Fullname", "type": "string"},
-            "nickname": {"title": "Nickname", "type": "string"},
-            "created": {"title": "Created", "type": "string", "format": "date-time"},
-            "updated": {"title": "Updated", "type": "string", "format": "date-time"},
+            "name": {
+                "title": "Name",
+                "anyOf": [{"type": "string"}, {"type": "null"}],
+                "default": None,
+            },
+            "fullname": {
+                "title": "Fullname",
+                "anyOf": [{"type": "string"}, {"type": "null"}],
+                "default": None,
+            },
+            "nickname": {
+                "title": "Nickname",
+                "anyOf": [{"type": "string"}, {"type": "null"}],
+                "default": None,
+            },
+            "created": {
+                "title": "Created",
+                "anyOf": [
+                    {"type": "string", "format": "date-time"},
+                    {"type": "null"},
+                ],
+                "default": None,
+            },
+            "updated": {
+                "title": "Updated",
+                "anyOf": [
+                    {"type": "string", "format": "date-time"},
+                    {"type": "null"},
+                ],
+                "default": None,
+            },
         },
         "required": ["id"],
     }
-    assert PydanticAddress.schema() == {
+    assert PydanticAddress.model_json_schema() == {
         "title": "Address",
         "type": "object",
         "properties": {
             "id": {"title": "Id", "type": "integer"},
             "email_address": {"title": "Email Address", "type": "string"},
-            "user_id": {"title": "User Id", "type": "integer"},
+            "user_id": {
+                "title": "User Id",
+                "anyOf": [{"type": "integer"}, {"type": "null"}],
+                "default": None,
+            },
         },
         "required": ["id", "email_address"],
     }
 
 
 def test_config() -> None:
-    class Config:
-        orm_mode = True
-        allow_population_by_field_name = True
+    def alias_generator(string: str) -> str:
+        pascal_case = "".join(word.capitalize() for word in string.split("_"))
+        camel_case = pascal_case[0].lower() + pascal_case[1:]
+        return camel_case
 
-        @classmethod
-        def alias_generator(cls, string: str) -> str:
-            pascal_case = "".join(word.capitalize() for word in string.split("_"))
-            camel_case = pascal_case[0].lower() + pascal_case[1:]
-            return camel_case
+    config = ConfigDict(
+        from_attributes=True,
+        populate_by_name=True,
+        alias_generator=alias_generator,
+    )
 
     PydanticUser = sqlalchemy_to_pydantic(User)
-    PydanticAddress = sqlalchemy_to_pydantic(Address, config=Config)
+    PydanticAddress = sqlalchemy_to_pydantic(Address, config=config)
 
     class PydanticUserWithAddresses(PydanticUser):
         addresses: List[PydanticAddress] = []
 
     user = db.query(User).first()
-    pydantic_user_with_addresses = PydanticUserWithAddresses.from_orm(user)
-    data = pydantic_user_with_addresses.dict(by_alias=True)
+    pydantic_user_with_addresses = PydanticUserWithAddresses.model_validate(user)
+    data = pydantic_user_with_addresses.model_dump(by_alias=True)
     assert isinstance(data["created"], datetime)
     assert isinstance(data["updated"], datetime)
     check_data = data.copy()
@@ -169,8 +201,8 @@ def test_exclude() -> None:
         addresses: List[PydanticAddress] = []
 
     user = db.query(User).first()
-    pydantic_user_with_addresses = PydanticUserWithAddresses.from_orm(user)
-    data = pydantic_user_with_addresses.dict(by_alias=True)
+    pydantic_user_with_addresses = PydanticUserWithAddresses.model_validate(user)
+    data = pydantic_user_with_addresses.model_dump(by_alias=True)
     assert isinstance(data["created"], datetime)
     assert isinstance(data["updated"], datetime)
     check_data = data.copy()
