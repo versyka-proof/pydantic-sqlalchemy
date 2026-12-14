@@ -1,16 +1,15 @@
-from typing import Container, Optional, Type
+from typing import Any, Container, Optional, Type
 
-from pydantic import BaseConfig, BaseModel, create_model
+from pydantic import BaseModel, ConfigDict, create_model
 from sqlalchemy.inspection import inspect
 from sqlalchemy.orm.properties import ColumnProperty
 
 
-class OrmConfig(BaseConfig):
-    orm_mode = True
+OrmConfig = ConfigDict(from_attributes=True)
 
 
 def sqlalchemy_to_pydantic(
-    db_model: Type, *, config: Type = OrmConfig, exclude: Container[str] = []
+    db_model: Type, *, config: ConfigDict = OrmConfig, exclude: Container[str] = []
 ) -> Type[BaseModel]:
     mapper = inspect(db_model)
     fields = {}
@@ -31,7 +30,11 @@ def sqlalchemy_to_pydantic(
                 default = None
                 if column.default is None and not column.nullable:
                     default = ...
-                fields[name] = (python_type, default)
+                field_type: Any = python_type
+                if default is None:
+                    # Pydantic 2 no longer makes `X = None` implicitly Optional
+                    field_type = Optional[python_type]  # type: ignore
+                fields[name] = (field_type, default)
     pydantic_model = create_model(
         db_model.__name__, __config__=config, **fields  # type: ignore
     )
